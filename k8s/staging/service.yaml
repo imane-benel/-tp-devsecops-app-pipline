@@ -1,0 +1,41 @@
+# =============================================================
+# SERVICE KUBERNETES - Staging
+# =============================================================
+# Un Service = point d'entrée réseau STABLE vers les pods.
+# Sans Service, les pods ont des IPs qui changent à chaque
+# redémarrage. Le Service garde une IP/DNS fixe.
+#
+# Type NodePort = accessible depuis ta machine hôte
+# via localhost:30080 → pod:3000
+# =============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: tp-devsecops-app-service
+  namespace: staging
+  labels:
+    app: tp-devsecops-app
+    environment: staging
+
+spec:
+  # ---- Selector : vers quels pods router le trafic ----
+  # Doit correspondre aux labels du Deployment
+  selector:
+    app: tp-devsecops-app
+    environment: staging
+
+  # ---- Type NodePort : accessible depuis l'hôte ----
+  # Avec Docker Desktop, NodePort fonctionne via localhost
+  type: NodePort
+
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80            # Port du Service (interne au cluster)
+      targetPort: 3000    # Port du conteneur
+      nodePort: 30080     # Port sur ta machine → localhost:30080
+
+# Après kubectl apply :
+# Tester : curl http://localhost:30080/
+#          curl http://localhost:30080/health

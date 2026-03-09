@@ -1,0 +1,89 @@
+# =============================================================
+# DEPLOYMENT KUBERNETES - Production
+# =============================================================
+# Identique au staging MAIS avec :
+#   - namespace: production
+#   - imagePullPolicy: IfNotPresent (ne re-télécharge pas si déjà là)
+#   - resources plus importantes
+#   - LOG_LEVEL: "info" (moins verbeux)
+#   - tag d'image stable (pas "latest" en vrai prod)
+# =============================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tp-devsecops-app
+  namespace: production
+  labels:
+    app: tp-devsecops-app
+    environment: production
+    version: "1.0"
+
+spec:
+  replicas: 3   # ← 3 pods minimum en production
+
+  selector:
+    matchLabels:
+      app: tp-devsecops-app
+      environment: production
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+
+  template:
+    metadata:
+      labels:
+        app: tp-devsecops-app
+        environment: production
+
+    spec:
+      imagePullSecrets:
+        - name: gitlab-registry-secret
+
+      containers:
+        - name: tp-devsecops-app
+
+          # ⚠️  En production : utiliser un tag précis, pas "latest"
+          # Ex: registry.gitlab.com/groupe/tp-devsecops-app:abc1234
+          image: tp-devsecops-app:latest
+
+          # IfNotPresent = utilise l'image en cache si disponible
+          imagePullPolicy: Never
+
+          ports:
+            - containerPort: 3000
+              name: http
+
+          env:
+            - name: PORT
+              value: "3000"
+            - name: NODE_ENV
+              value: "production"
+
+          # Ressources légèrement plus importantes en production
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3

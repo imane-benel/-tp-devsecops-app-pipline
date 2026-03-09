@@ -1,0 +1,107 @@
+# =============================================================
+# DEPLOYMENT KUBERNETES - Staging
+# =============================================================
+# Un Deployment décrit COMMENT faire tourner l'application :
+#   - Quelle image Docker utiliser
+#   - Combien de replicas (pods) lancer → ici 3
+#   - Comment faire les mises à jour (rolling update)
+#   - Variables d'environnement, ports, health checks
+#
+# Kubernetes lit ce fichier et s'assure QUE CES 3 PODS
+# tournent EN PERMANENCE. Si un pod crash, K8s le recrée.
+# =============================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tp-devsecops-app           # Nom du Deployment
+  namespace: staging                # Dans le namespace staging
+  labels:
+    app: tp-devsecops-app
+    environment: staging
+    version: "1.0"
+
+spec:
+  # ---- Nombre de pods à maintenir en permanence ----
+  replicas: 3   # ← 3 pods = haute disponibilité
+
+  # ---- Selector : quels pods ce Deployment gère ----
+  # Doit correspondre aux labels dans template.metadata.labels
+  selector:
+    matchLabels:
+      app: tp-devsecops-app
+      environment: staging
+
+  # ---- Stratégie de mise à jour ----
+  # RollingUpdate = met à jour les pods 1 par 1 (zéro downtime)
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1   # Au max 1 pod indisponible pendant la MAJ
+      maxSurge: 1         # Au max 1 pod supplémentaire pendant la MAJ
+
+  # ---- Template : modèle pour créer chaque pod ----
+  template:
+    metadata:
+      labels:
+        app: tp-devsecops-app
+        environment: staging
+
+    spec:
+      # ---- Secret registry : permet de pull l'image GitLab ----
+      # Ce secret a été créé par Terraform
+      imagePullSecrets:
+        - name: gitlab-registry-secret
+
+      containers:
+        - name: tp-devsecops-app
+
+          # ⚠️  Remplacer par votre vraie URL GitLab Registry
+          # Format : registry.gitlab.com/GROUPE/PROJET:TAG
+          image: tp-devsecops-app:latest
+
+          # Toujours re-télécharger l'image (utile en staging)
+          imagePullPolicy: Never
+          # Port exposé par le conteneur (doit correspondre à app.js)
+          ports:
+            - containerPort: 3000
+              name: http
+
+          # ---- Variables d'environnement ----
+          env:
+            - name: PORT
+              value: "3000"
+            - name: NODE_ENV
+              value: "staging"
+
+          # ---- Limites de ressources ----
+          # requests = ce que K8s réserve pour ce pod
+          # limits = le maximum que le pod peut consommer
+          resources:
+            requests:
+              memory: "64Mi"    # 64 mégaoctets de RAM minimum
+              cpu: "100m"       # 100 millicores CPU = 0.1 CPU
+            limits:
+              memory: "128Mi"   # Maximum 128 Mo de RAM
+              cpu: "200m"       # Maximum 0.2 CPU
+
+          # ---- Liveness Probe : est-ce que le pod EST VIVANT ? ----
+          # Si ce check échoue → K8s redémarre le pod
+          livenessProbe:
+            httpGet:
+              path: /health     # Notre route GET /health
+              port: 3000
+            initialDelaySeconds: 10   # Attendre 10s au démarrage
+            periodSeconds: 15          # Vérifier toutes les 15s
+            failureThreshold: 3        # 3 échecs → redémarrage
+
+          # ---- Readiness Probe : est-ce que le pod PEUT RECEVOIR DU TRAFIC ? ----
+          # Si ce check échoue → K8s retire le pod du Service (plus de trafic)
+          # mais NE le redémarre PAS
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3

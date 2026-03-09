@@ -1,0 +1,23 @@
+# =============================================================
+# CONFIGMAP - Staging
+# =============================================================
+# Un ConfigMap stocke des configurations NON SENSIBLES
+# (pour les secrets : utiliser un Secret K8s).
+# Les pods peuvent lire ces valeurs comme variables d'env.
+# =============================================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tp-devsecops-config
+  namespace: staging
+  labels:
+    app: tp-devsecops-app
+    environment: staging
+
+data:
+  # Variables de configuration de l'application
+  NODE_ENV: "staging"
+  PORT: "3000"
+  APP_VERSION: "1.0"
+  LOG_LEVEL: "debug"    # Plus verbeux en staging qu'en prod
