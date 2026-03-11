@@ -14,7 +14,8 @@ variables:
 # =============================================================
 test:
   stage: test
-  image: node:${NODE_VERSION}-alpine
+  tags:
+    - mon-runner
   before_script:
     - npm ci
   script:
@@ -25,25 +26,23 @@ test:
 # =============================================================
 security:
   stage: security
-  image: alpine:latest
+  tags:
+    - mon-runner
   script:
     - |
-      if grep -rE 'API_KEY\s*=\s*["\x27]?sk-[a-zA-Z0-9-]+' --include="*.js" --include="*.json" . 2>/dev/null; then
+      if grep -rE "API_KEY\s*=\s*[\"']?sk-[a-zA-Z0-9-]+" --include="*.js" --include="*.json" . 2>/dev/null; then
         echo "ERREUR : secret detecte dans le code !"
         exit 1
       fi
       echo "Aucun secret suspect detecte."
 
 # =============================================================
-# STAGE 3 - BUILD
+# STAGE 3 - BUILD & PUSH vers GitLab Registry
 # =============================================================
 build:
   stage: build
-  image: docker:24
-  services:
-    - docker:24-dind
-  variables:
-    DOCKER_TLS_CERTDIR: "/certs"
+  tags:
+    - mon-runner
   before_script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
   script:
@@ -52,14 +51,12 @@ build:
     - docker push $CI_REGISTRY_IMAGE:latest
 
 # =============================================================
-# STAGE 4 - INFRA
+# STAGE 4 - INFRA : namespaces + secrets registry
 # =============================================================
 infra:
   stage: infra
-  image: bitnami/kubectl:latest
-  before_script:
-    - echo "$KUBECONFIG_CONTENT" | base64 -d > /tmp/kubeconfig
-    - export KUBECONFIG=/tmp/kubeconfig
+  tags:
+    - mon-runner
   script:
     - kubectl create namespace staging --dry-run=client -o yaml | kubectl apply -f -
     - kubectl create namespace production --dry-run=client -o yaml | kubectl apply -f -
@@ -70,14 +67,13 @@ infra:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================
-# STAGE 5 - DEPLOY STAGING
+# STAGE 5 - DEPLOY STAGING (automatique sur develop)
 # =============================================================
 deploy_staging:
   stage: deploy_staging
-  image: bitnami/kubectl:latest
+  tags:
+    - mon-runner
   before_script:
-    - echo "$KUBECONFIG_CONTENT" | base64 -d > /tmp/kubeconfig
-    - export KUBECONFIG=/tmp/kubeconfig
     - sed -i "s|tp-devsecops-app:latest|$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA|g" k8s/staging/deployment.yaml
   script:
     - kubectl apply -f k8s/staging/
@@ -87,15 +83,14 @@ deploy_staging:
     - if: $CI_COMMIT_BRANCH == "develop"
 
 # =============================================================
-# STAGE 6 - DEPLOY PRODUCTION (manuel)
+# STAGE 6 - DEPLOY PRODUCTION (manuel sur main)
 # =============================================================
 deploy_production:
   stage: deploy_production
-  image: bitnami/kubectl:latest
+  tags:
+    - mon-runner
   when: manual
   before_script:
-    - echo "$KUBECONFIG_CONTENT" | base64 -d > /tmp/kubeconfig
-    - export KUBECONFIG=/tmp/kubeconfig
     - sed -i "s|tp-devsecops-app:latest|$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA|g" k8s/production/deployment.yaml
   script:
     - kubectl apply -f k8s/production/
