@@ -30,11 +30,12 @@ security:
     - mon-runner
   script:
     - |
-      if grep -rE "API_KEY\s*=\s*[\"']?sk-[a-zA-Z0-9-]+" --include="*.js" --include="*.json" . 2>/dev/null; then
-        echo "ERREUR : secret detecte dans le code !"
+      $found = Select-String -Path "src\*.js","*.json" -Pattern 'API_KEY\s*=\s*[\"'']?sk-[a-zA-Z0-9-]+' -ErrorAction SilentlyContinue
+      if ($found) {
+        Write-Host "ERREUR : secret detecte dans le code !"
         exit 1
-      fi
-      echo "Aucun secret suspect detecte."
+      }
+      Write-Host "Aucun secret suspect detecte."
 
 # =============================================================
 # STAGE 3 - BUILD & PUSH vers GitLab Registry
@@ -44,11 +45,11 @@ build:
   tags:
     - mon-runner
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker login -u "$env:CI_REGISTRY_USER" -p "$env:CI_REGISTRY_PASSWORD" "$env:CI_REGISTRY"
   script:
-    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE:latest .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE:latest
+    - docker build -t "${env:CI_REGISTRY_IMAGE}:${env:CI_COMMIT_SHORT_SHA}" -t "${env:CI_REGISTRY_IMAGE}:latest" .
+    - docker push "${env:CI_REGISTRY_IMAGE}:${env:CI_COMMIT_SHORT_SHA}"
+    - docker push "${env:CI_REGISTRY_IMAGE}:latest"
 
 # =============================================================
 # STAGE 4 - INFRA : namespaces + secrets registry
@@ -60,8 +61,8 @@ infra:
   script:
     - kubectl create namespace staging --dry-run=client -o yaml | kubectl apply -f -
     - kubectl create namespace production --dry-run=client -o yaml | kubectl apply -f -
-    - kubectl create secret docker-registry gitlab-registry-secret --docker-server=$CI_REGISTRY --docker-username=$CI_REGISTRY_USER --docker-password=$CI_REGISTRY_PASSWORD -n staging --dry-run=client -o yaml | kubectl apply -f -
-    - kubectl create secret docker-registry gitlab-registry-secret --docker-server=$CI_REGISTRY --docker-username=$CI_REGISTRY_USER --docker-password=$CI_REGISTRY_PASSWORD -n production --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl create secret docker-registry gitlab-registry-secret --docker-server="$env:CI_REGISTRY" --docker-username="$env:CI_REGISTRY_USER" --docker-password="$env:CI_REGISTRY_PASSWORD" -n staging --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl create secret docker-registry gitlab-registry-secret --docker-server="$env:CI_REGISTRY" --docker-username="$env:CI_REGISTRY_USER" --docker-password="$env:CI_REGISTRY_PASSWORD" -n production --dry-run=client -o yaml | kubectl apply -f -
   rules:
     - if: $CI_COMMIT_BRANCH == "develop"
     - if: $CI_COMMIT_BRANCH == "main"
@@ -74,7 +75,7 @@ deploy_staging:
   tags:
     - mon-runner
   before_script:
-    - sed -i "s|tp-devsecops-app:latest|$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA|g" k8s/staging/deployment.yaml
+    - (Get-Content k8s/staging/deployment.yaml) -replace 'tp-devsecops-app:latest', "${env:CI_REGISTRY_IMAGE}:${env:CI_COMMIT_SHORT_SHA}" | Set-Content k8s/staging/deployment.yaml
   script:
     - kubectl apply -f k8s/staging/
     - kubectl rollout status deployment/tp-devsecops-app -n staging --timeout=120s
@@ -91,7 +92,7 @@ deploy_production:
     - mon-runner
   when: manual
   before_script:
-    - sed -i "s|tp-devsecops-app:latest|$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA|g" k8s/production/deployment.yaml
+    - (Get-Content k8s/production/deployment.yaml) -replace 'tp-devsecops-app:latest', "${env:CI_REGISTRY_IMAGE}:${env:CI_COMMIT_SHORT_SHA}" | Set-Content k8s/production/deployment.yaml
   script:
     - kubectl apply -f k8s/production/
     - kubectl rollout status deployment/tp-devsecops-app -n production --timeout=120s
