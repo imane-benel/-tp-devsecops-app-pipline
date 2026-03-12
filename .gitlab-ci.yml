@@ -8,6 +8,7 @@ stages:
 
 variables:
   NODE_VERSION: "20"
+  KUBECONFIG: "C:\\Users\\DELL\\.kube\\config"
 
 # =============================================================
 # STAGE 1 - TEST
@@ -30,7 +31,7 @@ security:
     - mon-runner
   script:
     - |
-      $found = Select-String -Path "src\*.js","*.json" -Pattern 'API_KEY\s*=\s*[\"'']?sk-[a-zA-Z0-9-]+' -ErrorAction SilentlyContinue
+      $found = Select-String -Path "src\*.js","*.json" -Pattern 'API_KEY\s*=\s*["'']?sk-[a-zA-Z0-9-]+' -ErrorAction SilentlyContinue
       if ($found) {
         Write-Host "ERREUR : secret detecte dans le code !"
         exit 1
